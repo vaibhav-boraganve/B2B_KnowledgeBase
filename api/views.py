@@ -1,13 +1,14 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import KBEntry, QueryLog
+from .permissions import IsAdminUser
 from .serializers import (
     KBEntrySerializer,
     KBQuerySerializer,
@@ -113,5 +114,25 @@ class KBQueryView(APIView):
                 'search': search_term,
                 'count': len(entries),
                 'results': KBEntrySerializer(entries, many=True).data,
+            }
+        )
+
+
+class UsageSummaryView(APIView):
+    """GET /api/admin/usage-summary/ (admin role required)"""
+
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        top_search_terms = (
+            QueryLog.objects.values('search_term')
+            .annotate(count=Count('id'))
+            .order_by('-count')[:5]
+        )
+        return Response(
+            {
+                'total_queries': QueryLog.objects.aggregate(total=Count('id'))['total'],
+                'active_companies': QueryLog.objects.values('company').distinct().count(),
+                'top_search_terms': list(top_search_terms),
             }
         )
